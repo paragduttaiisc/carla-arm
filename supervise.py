@@ -3,7 +3,8 @@
     python supervise.py --log eval.log --port 2000 --stall 180 -- python leaderboard_evaluator.py ... --resume=True
 
 The job counts as stuck when, for --stall seconds, its output and any --watch file have not changed and, with --port, the
-CARLA server on that port has not advanced to a new frame. Everything the job
+CARLA server on that port has not advanced to a new frame. If a CARLA server the job started dies while the job is still
+running, the job is restarted at once. Everything the job
 started is then killed, including CARLA servers in their own session, and the job runs again. So the job must be able to
 resume by itself, as Bench2Drive does with --resume=True and a --checkpoint. It works on x86 and ARM.
 """
@@ -70,24 +71,38 @@ class FrameProbe:
         return self.changed
 
 
+def servers_alive(known: dict[int, psutil.Process]) -> bool:
+    for proc in known.values():
+        try:
+            if proc.name().startswith("CarlaUE4-Linux") and proc.status() != psutil.STATUS_ZOMBIE:
+                return True
+        except psutil.NoSuchProcess:
+            pass
+    return False
+
+
 def newest(paths: list[Path]) -> float:
     return max((p.stat().st_mtime for p in paths if p.exists()), default=0.0)
 
 
 def run_once(command: list[str], log: Path, watch: list[Path], port: int, stall: float) -> str:
-    """Returns "done", "crashed" or "stuck"."""
+    """Returns "done", "crashed", "stuck" or "server died"."""
     with open(log, "ab") as out:
         job = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT)
     known: dict[int, psutil.Process] = {}
     root = psutil.Process(job.pid)
     probe = FrameProbe(port) if port else None
-    start = time.time()
+    start, last_alive = time.time(), 0.0
     try:
         while job.poll() is None:
             family(root, known)
             frame_change = probe.last_change() if probe else 0.0
             if time.time() - max(start, frame_change, newest([log, *watch])) > stall:
                 return "stuck"
+            if servers_alive(known):
+                last_alive = time.time()
+            elif last_alive and time.time() - last_alive > 15:  # leave time for a normal shutdown
+                return "server died"
             time.sleep(1)
         return "done" if job.returncode == 0 else "crashed"
     finally:
