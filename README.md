@@ -102,7 +102,7 @@ OUT=~/b2d_test ROUTES=24781,24841 ./bench2drive.sh                  # two routes
 OUT=~/b2d_mine AGENT=my_agent.py AGENT_CONFIG=my.json ./bench2drive.sh    # all 220 routes with your agent
 ```
 
-We ran 24 of its 220 routes on a GB10, two in each of the 12 towns it uses, with the rule-based NPC agent. All 24 ran to a result: the agent completed 10 and failed 14, by getting blocked (7), reaching Bench2Drive's time limit (6) or leaving the route (1).
+We ran 24 of its 220 routes on a GB10, two in each of the 12 towns it uses, with the rule-based NPC agent and the crash fixes. All 24 ran to a result in one go, without a server crash or restart. The agent completed 9 and failed 15, by getting blocked (8), reaching Bench2Drive's time limit (6) or leaving the route (1). Driving took 34 minutes.
 
 ## Results on GB10
 
