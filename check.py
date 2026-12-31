@@ -187,7 +187,7 @@ def compare(files: list[str]) -> None:
     for d in (a, b):
         moved = np.linalg.norm(d["traffic_path"][-1, :, :2] - d["traffic_path"][0, :, :2], axis=1)
         print(
-            f"{str(d['host']):28s} fixed {1000 * np.median(d['fixed_seconds']):.0f} ms per tick, traffic {1000 * np.median(d['traffic_seconds']):.0f} ms per tick; {len(moved)} cars, mean distance {moved.mean():.1f} m, {len(d['traffic_hits'])} collision events for car 0"
+            f"{d['host']!s:28s} fixed {1000 * np.median(d['fixed_seconds']):.0f} ms per tick, traffic {1000 * np.median(d['traffic_seconds']):.0f} ms per tick; {len(moved)} cars, mean distance {moved.mean():.1f} m, {len(d['traffic_hits'])} collision events for car 0"
         )
 
 

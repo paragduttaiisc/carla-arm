@@ -18,7 +18,7 @@ You need an NVIDIA driver with Vulkan, conda, git, cmake, ninja and gcc. CARLA t
 
 conda env create -n carla-arm -f environment.yml
 conda activate carla-arm
-./build_client.sh                 # builds the carla wheel, about 4 minutes on a GB10
+./build_client.sh                 # builds the carla wheel, about 3 minutes on a GB10
 uv pip install ~/carla-arm/client/dist/carla-0.9.15-*.whl
 ```
 
@@ -42,6 +42,20 @@ client.set_timeout(120)
 world = client.load_world("Town12")
 ```
 
+## x86 memory ordering
+
+Unreal passes work between threads through a lock-free queue that is only correct with x86 memory ordering. ARM reorders memory accesses more freely, and box64 does not correct for that by default. The queue then loses its head, and the server crashes with a segmentation fault now and then. We saw it when loading Town13 (`FLockFreePointerFIFOBase::Pop`).
+
+`run_server.sh` therefore sets `BOX64_DYNAREC_STRONGMEM=1`. `tests/queue_test.c` is a small copy of that queue that shows the difference:
+
+| Where the same x86 program ran | Result |
+|---|---|
+| x86 CPU | Passes, 39 million items |
+| GB10, box64 default (level 0) | Fails within 0.02 s, 3 of 3 runs |
+| GB10, levels 1, 2, 3 and 4 | Passes, 3 of 3 runs at each level, about 10 million items each |
+
+Level 1 makes a tick 15 to 35% slower. On CPUs older than ARMv8.4, box64 has to use a weaker method at level 1, so set `BOX64_DYNAREC_STRONGMEM=4` there. We have not tested such a CPU.
+
 ## Avoid CARLA's own crashes and hangs
 
 These problems are in CARLA 0.9.15 or its tools. The first three also happen on native x86.
@@ -53,6 +67,8 @@ These problems are in CARLA 0.9.15 or its tools. The first three also happen on 
 | Server keeps its port and ignores a normal stop | Its client died in synchronous mode, so it waits for a tick that never comes | `./stop_server.sh`, which force-stops it |
 | Parallel Bench2Drive runs die together | After one crash, the evaluator kills every CARLA server on that GPU | One evaluation per GPU |
 | Bench2Drive sits still for 10 minutes | Its default timeout for a stuck server is 600 s | `supervise.py`, below |
+
+The server also stopped answering once in a long test with 60 cars and three cameras, before we turned on x86 memory ordering. A lost task would explain it, but we have not proven that. The watchdog catches this case too.
 
 `supervise.py` restarts a job that crashed or got stuck. It watches the job's output and the simulator's frame number, and kills the job and every server it started before trying again. It works on x86 too.
 
@@ -69,14 +85,16 @@ OUT=~/b2d_test ROUTES=24781,24841 ./bench2drive.sh                  # two routes
 OUT=~/b2d_mine AGENT=my_agent.py AGENT_CONFIG=my.json ./bench2drive.sh    # all 220 routes with your agent
 ```
 
+We ran 24 of its 220 routes on a GB10, two in each of the 12 towns it uses, with the rule-based NPC agent. All 24 ran to a result: 10 were completed and 14 were failed by the agent, which got blocked (7), ran into Bench2Drive's time limit (6) or left the route (1). The server crashed once, while loading Town13, and the watchdog resumed the run. That run used box64's default memory ordering, before the fix above.
+
 ## Results on GB10
 
 Epic quality, synchronous mode at 20 simulated ticks per second.
 
 | Test | Time per tick |
 |---|---|
-| One car with RGB, depth and segmentation cameras at 800x600 plus a 32-channel lidar (Town10HD) | 41 ms |
-| 30 autopilot cars, no sensors (Town10HD) | 14 ms |
+| One car with RGB, depth and segmentation cameras at 800x600 plus a 32-channel lidar (Town10HD) | 47 ms |
+| 30 autopilot cars, no sensors (Town10HD) | 19 ms |
 | One car with one 800x600 camera, 12 towns | 10 to 41 ms |
 
 ![RGB, depth, segmentation and lidar at two moments](docs/sensors.jpg)
@@ -87,7 +105,7 @@ Epic quality, synchronous mode at 20 simulated ticks per second.
 
 | Compared | Largest position gap | RGB at the start | Segmentation at the start |
 |---|---|---|---|
-| ARM and x86, two pairs | 0.27 m and 1.26 m | 30 dB PSNR | 99% of pixels agree |
+| ARM and x86, three x86 runs | 0.48 to 1.05 m | 30 to 35 dB PSNR | 99% of pixels agree |
 | ARM and ARM | 0.57 m | 31 dB | 99% |
 | x86 and x86 | 1.27 m | 30 dB | 99% |
 
@@ -107,5 +125,6 @@ python check.py compare x86.npz arm.npz
 | `build_client.sh`, `patches/` | Build the Python client with GCC |
 | `supervise.py` | Restarts a CARLA job that crashes or gets stuck |
 | `bench2drive.sh` | Runs Bench2Drive's evaluator under the watchdog |
+| `tests/queue_test.c` | Shows why box64 must emulate x86 memory ordering |
 | `check.py` | Drives, records sensors and compares two machines |
 | `soak.py` | Long run with traffic, pedestrians and cameras |

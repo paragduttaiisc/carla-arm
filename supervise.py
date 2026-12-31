@@ -121,7 +121,7 @@ def main() -> None:
     args = p.parse_args()
     for attempt in range(args.restarts + 1):
         result = run_once(args.command, args.log, args.watch, args.port, args.stall)
-        now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now = datetime.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S")
         print(f"{now} run {attempt + 1}: {result}", flush=True)
         if result == "done":
             return
