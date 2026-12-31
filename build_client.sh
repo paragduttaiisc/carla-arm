@@ -94,7 +94,8 @@ libcarla() {
       -DLIBCARLA_BUILD_DEBUG=OFF -DLIBCARLA_BUILD_RELEASE=ON -DLIBCARLA_BUILD_TEST=OFF \
       -DCMAKE_CXX_FLAGS="$CXXFLAGS -std=c++14 -pthread -O2 -DNDEBUG -fwrapv -fno-strict-aliasing -DBOOST_ERROR_CODE_HEADER_ONLY -DLIBCARLA_IMAGE_WITH_PNG_SUPPORT=true" \
       -DBOOST_INCLUDE_PATH="$DEPS/include" -DRPCLIB_INCLUDE_PATH="$DEPS/include" -DRECAST_INCLUDE_PATH="$DEPS/include" \
-      -DRECAST_LIB_PATH="$DEPS/lib" -DLIBPNG_INCLUDE_PATH="$CONDA_PREFIX/include"
+      -DRECAST_LIB_PATH="$DEPS/lib" -DRPCLIB_LIB_PATH="$DEPS/lib" -DBOOST_LIB_PATH="$DEPS/lib" \
+      -DLIBPNG_INCLUDE_PATH="$CONDA_PREFIX/include" -DLIBPNG_LIB_PATH="$DEPS/lib"
     cmake --build "$WORK/libcarla-build" -j "$JOBS"; } >"$LOG/libcarla.log" 2>&1 || { echo "FAIL libcarla (see $LOG/libcarla.log)"; exit 1; }
   cp "$WORK/libcarla-build/client/libcarla_client.a" "$DEPS/lib/"; echo "ok   libcarla"
 }
