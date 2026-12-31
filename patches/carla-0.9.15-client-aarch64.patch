@@ -1,0 +1,24 @@
+diff --git a/PythonAPI/carla/setup.py b/PythonAPI/carla/setup.py
+index 1f10d0d..12cf61e 100755
+--- a/PythonAPI/carla/setup.py
++++ b/PythonAPI/carla/setup.py
+@@ -31,7 +31,18 @@ def get_libcarla_extensions():
+             for filename in fnmatch.filter(filenames, file_filter):
+                 yield os.path.join(root, filename)
+ 
+-    if os.name == "posix":
++    if os.environ.get("CARLA_ARM_DEPS"):  # GCC build on aarch64, driven by carla-arm's build_client.sh
++        deps, libcarla = os.environ["CARLA_ARM_DEPS"], os.environ["CARLA_ARM_LIBCARLA"]
++        include_dirs = [libcarla, os.path.join(libcarla, "third-party")]
++        library_dirs = []
++        extra_compile_args = [
++            '-isystem', os.path.join(deps, 'include'), '-fPIC', '-std=c++14', '-w', '-DBOOST_ERROR_CODE_HEADER_ONLY',
++            '-DLIBCARLA_WITH_PYTHON_SUPPORT', '-DLIBCARLA_IMAGE_WITH_PNG_SUPPORT=true']
++        static = ['carla_client', 'rpc', 'boost_filesystem', 'Recast', 'Detour', 'DetourCrowd', 'osm2odr', 'xerces-c',
++                  'proj', 'sqlite3', 'boost_python%d%d' % sys.version_info[:2]]
++        extra_link_args = [os.path.join(deps, 'lib', 'lib%s.a' % name) for name in static]
++        extra_link_args += ['-lz', '-lpng', '-ljpeg', '-ltiff', '-lstdc++', '-lpthread', '-ldl']
++    elif os.name == "posix":
+         import distro
+ 
+         linux_distro = distro.linux_distribution()[0]
