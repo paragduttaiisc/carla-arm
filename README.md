@@ -28,7 +28,7 @@ If you already have CARLA 0.9.15, copy it to `~/carla-arm/carla_0.9.15` or set `
 
 ```bash
 ./run_server.sh                                      # headless, port 2000, Epic quality
-./run_server.sh -carla-rpc-port=2100 -quality-level=Low
+./run_server.sh -carla-rpc-port=2100
 ./stop_server.sh                                     # stops your servers
 ```
 
@@ -42,11 +42,32 @@ client.set_timeout(120)
 world = client.load_world("Town12")
 ```
 
-Things to know:
+## Avoid CARLA's own crashes and hangs
 
-- **Large maps (Town11, 12, 13)** load only the area around a car with `role_name` set to `hero`. A camera spawned without one crashes the server. Native x86 crashed in the same test.
-- **Use `stop_server.sh`.** A server in synchronous mode whose client has gone ignores a normal stop signal and keeps its port.
-- **Give `load_world` time:** Town12 took 21 s and Town13 47 s.
+These problems are in CARLA 0.9.15 or its tools. The first three also happen on native x86.
+
+| Problem | Cause | What to do |
+|---|---|---|
+| Segmentation fault after `load_world` | `-quality-level=Low` plus a map change. Unreal's Vulkan code gets an empty vertex layout (`FVulkanVertexInputStateInfo::Generate`) | Use the default Epic quality |
+| Segmentation fault on Town11, 12 or 13 | A camera is far from any loaded part of the map. Large maps load only the area around a car with `role_name` set to `hero` | Spawn the hero car first and attach sensors to it |
+| Server keeps its port and ignores a normal stop | Its client died in synchronous mode, so it waits for a tick that never comes | `./stop_server.sh`, which force-stops it |
+| Parallel Bench2Drive runs die together | After one crash, the evaluator kills every CARLA server on that GPU | One evaluation per GPU |
+| Bench2Drive sits still for 10 minutes | Its default timeout for a stuck server is 600 s | `supervise.py`, below |
+
+`supervise.py` restarts a job that crashed or got stuck. It watches the job's output and the simulator's frame number, and kills the job and every server it started before trying again. It works on x86 too.
+
+```bash
+python supervise.py --log eval.log --port 2000 --stall 180 -- python my_resumable_job.py
+```
+
+## Bench2Drive
+
+`setup_server.sh` makes `CarlaUE4.sh` start the server through box64, so [Bench2Drive](https://github.com/Thinklab-SJTU/Bench2Drive) needs no changes. `bench2drive.sh` runs its evaluator under the watchdog:
+
+```bash
+OUT=~/b2d_test ROUTES=24781,24841 ./bench2drive.sh                  # two routes with the rule-based NPC agent
+OUT=~/b2d_mine AGENT=my_agent.py AGENT_CONFIG=my.json ./bench2drive.sh    # all 220 routes with your agent
+```
 
 ## Results on GB10
 
@@ -84,4 +105,7 @@ python check.py compare x86.npz arm.npz
 | `setup_server.sh` | Builds box64 and downloads CARLA |
 | `run_server.sh`, `stop_server.sh` | Start and stop the server |
 | `build_client.sh`, `patches/` | Build the Python client with GCC |
+| `supervise.py` | Restarts a CARLA job that crashes or gets stuck |
+| `bench2drive.sh` | Runs Bench2Drive's evaluator under the watchdog |
 | `check.py` | Drives, records sensors and compares two machines |
+| `soak.py` | Long run with traffic, pedestrians and cameras |
