@@ -56,6 +56,8 @@ Unreal passes work between threads through a lock-free queue that is only correc
 
 In CARLA, one of 11 Town13 loads crashed before this change and none of 24 did after it. A 15-minute run with 60 cars and three 800x600 cameras also finished (10,252 ticks).
 
+This removes one cause of crashes, not all of them: see [Bench2Drive](#bench2drive).
+
 Level 1 makes a tick 15 to 35% slower. On CPUs older than ARMv8.4, box64 has to use a weaker method at level 1, so set `BOX64_DYNAREC_STRONGMEM=4` there. We have not tested such a CPU.
 
 ## Avoid CARLA's own crashes and hangs
@@ -88,7 +90,19 @@ OUT=~/b2d_test ROUTES=24781,24841 ./bench2drive.sh                  # two routes
 OUT=~/b2d_mine AGENT=my_agent.py AGENT_CONFIG=my.json ./bench2drive.sh    # all 220 routes with your agent
 ```
 
-We ran 24 of its 220 routes on a GB10, two in each of the 12 towns it uses, with the rule-based NPC agent. All 24 ran to a result: 10 were completed and 14 were failed by the agent, which got blocked (7), ran into Bench2Drive's time limit (6) or left the route (1). The server crashed once, while loading Town13, and the watchdog resumed the run. That run used box64's default memory ordering, before the fix above.
+We ran 24 of its 220 routes on a GB10, two in each of the 12 towns it uses, with the rule-based NPC agent. We did this twice: with box64's default memory ordering, and with x86 ordering as `run_server.sh` sets it.
+
+| | Default ordering | x86 ordering |
+|---|---|---|
+| Routes that ran to a result | 24 of 24 | 24 of 24 |
+| Completed by the agent | 10 | 10 |
+| Failed by the agent | 14 | 14 |
+| Server crashes | 1, in the task queue | 1, in Vulkan memory code |
+| Time spent driving | 30 min | 34 min |
+
+Every route ended with the same status and score in both runs. The agent failed routes by getting blocked (7), reaching Bench2Drive's time limit (6) or leaving the route (1).
+
+The second crash happened while loading a map for route 28099 (Town04), in `FStagingManager::AcquireBuffer`. That code reads a shared list without holding a lock, so it looks like a race in Unreal that could also happen on x86, but we have not confirmed that and have no fix. Expect a rare crash in long runs. The watchdog resumed both runs without losing a route.
 
 ## Results on GB10
 
