@@ -60,8 +60,11 @@ proj() {
     -DBUILD_GEOD=OFF -DBUILD_GIE=OFF -DBUILD_PROJ=OFF -DBUILD_TESTING=OFF
 }
 carla_source() {
-  repo carla https://github.com/carla-simulator/carla 0.9.15
-  git -C "$CARLA" checkout -q -- PythonAPI LibCarla
+  if [ ! -d "$CARLA/.git" ]; then # only the client folders; the whole repository is over 1 GB
+    git -c advice.detachedHead=false clone -q --depth 1 -b 0.9.15 --filter=blob:none --sparse https://github.com/carla-simulator/carla "$CARLA"
+    git -C "$CARLA" sparse-checkout set LibCarla PythonAPI/carla
+  fi
+  git -C "$CARLA" checkout -q -- PythonAPI/carla LibCarla
   if [ -s "$HERE/patches/carla-0.9.15-client-aarch64.patch" ]; then
     git -C "$CARLA" apply --whitespace=nowarn "$HERE/patches/carla-0.9.15-client-aarch64.patch"
   fi
