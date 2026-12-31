@@ -4,6 +4,7 @@
 #
 #   ./setup_server.sh [--maps]
 set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=${CARLA_ARM_ROOT:-$HOME/carla-arm}
 CARLA_ROOT=${CARLA_ROOT:-$ROOT/carla_0.9.15}
 URL=https://downloads.carlasim.com/Linux
@@ -23,4 +24,14 @@ fi
 if [ "${1:-}" = --maps ] && [ ! -e "$CARLA_ROOT/CarlaUE4/Content/Carla/Maps/Town12" ]; then
   curl -fL "$URL/AdditionalMaps_0.9.15.tar.gz" | tar xz -C "$CARLA_ROOT"
 fi
+
+# Tools such as Bench2Drive start $CARLA_ROOT/CarlaUE4.sh themselves, so make that script use box64.
+if ! grep -q carla-arm "$CARLA_ROOT/CarlaUE4.sh"; then mv "$CARLA_ROOT/CarlaUE4.sh" "$CARLA_ROOT/CarlaUE4.x86.sh"; fi
+cat > "$CARLA_ROOT/CarlaUE4.sh" <<EOF
+#!/usr/bin/env bash
+# Written by carla-arm's setup_server.sh; the original is CarlaUE4.x86.sh
+export CARLA_ROOT="$CARLA_ROOT" BOX64="\${BOX64:-$ROOT/src/box64/build/box64}" BOX64_LIBS="\${BOX64_LIBS:-$ROOT/src/box64/x64lib}"
+exec "$HERE/run_server.sh" "\$@"
+EOF
+chmod +x "$CARLA_ROOT/CarlaUE4.sh"
 echo "CARLA $(cat "$CARLA_ROOT/VERSION") is in $CARLA_ROOT"
