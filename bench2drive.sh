@@ -16,7 +16,7 @@ OUT=$(cd "$OUT" && pwd)
 cd "$B2D"
 export PYTHONPATH=$CARLA_ROOT/PythonAPI/carla:leaderboard:scenario_runner:${PYTHONPATH:-}
 export SCENARIO_RUNNER_ROOT=scenario_runner LEADERBOARD_ROOT=leaderboard IS_BENCH2DRIVE=True
-exec python "$HERE/supervise.py" --log "$OUT/eval.log" --port "$PORT" --stall "${STALL:-180}" -- \
+exec python "$HERE/supervise.py" --log "$OUT/eval.log" --port "$PORT" --stall "${STALL:-300}" -- \
   python -u leaderboard/leaderboard/leaderboard_evaluator.py --routes="${ROUTES_FILE:-leaderboard/data/bench2drive220.xml}" \
   ${ROUTES:+--routes-subset=$ROUTES} --repetitions=1 --track=SENSORS --checkpoint="$OUT/results.json" \
   --debug-checkpoint="$OUT/live.txt" --agent="${AGENT:-leaderboard/leaderboard/autoagents/npc_agent.py}" \

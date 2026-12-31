@@ -38,7 +38,7 @@ Client code is the usual CARLA API:
 import carla
 
 client = carla.Client("127.0.0.1", 2000)
-client.set_timeout(120)
+client.set_timeout(300)
 world = client.load_world("Town12")
 ```
 
@@ -54,26 +54,29 @@ Unreal passes work between threads through a lock-free queue that is only correc
 | GB10, box64 default (level 0) | Fails within 0.02 s, 3 of 3 runs |
 | GB10, levels 1, 2, 3 and 4 | Passes, 3 of 3 runs at each level, about 10 million items each |
 
+In CARLA, one of 11 Town13 loads crashed before this change and none of 24 did after it. A 15-minute run with 60 cars and three 800x600 cameras also finished (10,252 ticks).
+
 Level 1 makes a tick 15 to 35% slower. On CPUs older than ARMv8.4, box64 has to use a weaker method at level 1, so set `BOX64_DYNAREC_STRONGMEM=4` there. We have not tested such a CPU.
 
 ## Avoid CARLA's own crashes and hangs
 
-These problems are in CARLA 0.9.15 or its tools. The first three also happen on native x86.
+These problems are in CARLA 0.9.15 or its tools. The first two also happen on native x86, and map changes are slow there too.
 
 | Problem | Cause | What to do |
 |---|---|---|
 | Segmentation fault after `load_world` | `-quality-level=Low` plus a map change. Unreal's Vulkan code gets an empty vertex layout (`FVulkanVertexInputStateInfo::Generate`) | Use the default Epic quality |
 | Segmentation fault on Town11, 12 or 13 | A camera is far from any loaded part of the map. Large maps load only the area around a car with `role_name` set to `hero` | Spawn the hero car first and attach sensors to it |
+| `load_world` times out | Loading is slow after a large map: Town13 to Town15 took 105 s on the GB10 and 76 s on x86 | `client.set_timeout(300)` |
 | Server keeps its port and ignores a normal stop | Its client died in synchronous mode, so it waits for a tick that never comes | `./stop_server.sh`, which force-stops it |
 | Parallel Bench2Drive runs die together | After one crash, the evaluator kills every CARLA server on that GPU | One evaluation per GPU |
 | Bench2Drive sits still for 10 minutes | Its default timeout for a stuck server is 600 s | `supervise.py`, below |
 
-The server also stopped answering once in a long test with 60 cars and three cameras, before we turned on x86 memory ordering. A lost task would explain it, but we have not proven that. The watchdog catches this case too.
+The server also stopped answering once in a long test with 60 cars and three cameras, before we turned on x86 memory ordering. It has not happened since. A lost task would explain it, but we have not proven that. The watchdog catches this case too.
 
 `supervise.py` restarts a job that crashed or got stuck. It watches the job's output and the simulator's frame number, and kills the job and every server it started before trying again. It works on x86 too.
 
 ```bash
-python supervise.py --log eval.log --port 2000 --stall 180 -- python my_resumable_job.py
+python supervise.py --log eval.log --port 2000 --stall 300 -- python my_resumable_job.py
 ```
 
 ## Bench2Drive
@@ -95,7 +98,7 @@ Epic quality, synchronous mode at 20 simulated ticks per second.
 |---|---|
 | One car with RGB, depth and segmentation cameras at 800x600 plus a 32-channel lidar (Town10HD) | 47 ms |
 | 30 autopilot cars, no sensors (Town10HD) | 19 ms |
-| One car with one 800x600 camera, 12 towns | 10 to 41 ms |
+| One car with one 800x600 camera, 12 towns | 10 to 48 ms |
 
 ![RGB, depth, segmentation and lidar at two moments](docs/sensors.jpg)
 
