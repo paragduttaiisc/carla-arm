@@ -1,0 +1,21 @@
+# Env to build and use the CARLA 0.9.15 Python client on aarch64 Linux
+name: carla-arm
+channels: [conda-forge, nodefaults]
+dependencies:
+  - python=3.10
+  - numpy<2
+  - gxx_linux-aarch64=11
+  - gcc_linux-aarch64=11
+  - cmake=3.28
+  - ninja
+  - make
+  - git
+  - curl
+  - uv
+  - setuptools<70
+  - wheel
+  - libpng
+  - zlib
+  - libjpeg-turbo
+  - libtiff
+  - libiconv

@@ -68,9 +68,11 @@ def next_frame(q: queue.Queue[Any], frame: int) -> Any:
             return data
 
 
-def fixed_drive(carla: Any, world: Any, ticks: int, keep: list[int]) -> dict[str, np.ndarray]:
+def fixed_drive(carla: Any, world: Any, ticks: int, keep: list[int]) -> dict[str, Any]:
     lib = world.get_blueprint_library()
-    car = world.spawn_actor(lib.find("vehicle.tesla.model3"), world.get_map().get_spawn_points()[0])
+    model = lib.find("vehicle.tesla.model3")
+    model.set_attribute("role_name", "hero")  # large maps load only the area around the hero
+    car = world.spawn_actor(model, world.get_map().get_spawn_points()[0])
     sensors, queues = [], {}
     try:
         for name, (kind, attrs) in SENSORS.items():
@@ -102,7 +104,7 @@ def fixed_drive(carla: Any, world: Any, ticks: int, keep: list[int]) -> dict[str
             actor.destroy()
 
 
-def traffic_drive(carla: Any, client: Any, world: Any, ticks: int, cars: int, tm_port: int) -> dict[str, np.ndarray]:
+def traffic_drive(carla: Any, client: Any, world: Any, ticks: int, cars: int, tm_port: int) -> dict[str, Any]:
     tm = client.get_trafficmanager(tm_port)
     tm.set_synchronous_mode(True)
     tm.set_random_device_seed(0)
@@ -173,7 +175,7 @@ def compare(files: list[str]) -> None:
         if name == "rgb":
             diff = np.abs(p.astype(np.float64) - q)
             mse = np.mean(diff**2)
-            text = f"mean difference {diff.mean():.2f} of 255, PSNR {10 * np.log10(255**2 / mse) if mse else np.inf:.1f} dB"
+            text = f"mean difference {diff.mean():.2f} of 255, PSNR {10 * np.log10(255**2 / max(mse, 1e-9)):.1f} dB"
         elif name == "semantic":
             text = f"same class in {np.mean(p == q):.2%} of pixels"
         elif name == "depth":
