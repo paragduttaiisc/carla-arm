@@ -7,8 +7,6 @@ Run [CARLA](https://carla.org) 0.9.15 on ARM Linux (aarch64), tested on an NVIDI
 - **Server:** the official x86-64 server runs through [box64](https://github.com/ptitSeb/box64). The CPU code is translated; rendering uses the native ARM NVIDIA Vulkan driver.
 - **Client:** the Python API is built from source for aarch64, so models and client code run natively.
 
-It is not a native port of the server. That would need the Unreal Editor, which Epic does not provide for ARM Linux.
-
 ## Install
 
 You need an NVIDIA driver with Vulkan, conda, git, cmake, ninja and gcc. CARLA takes about 28 GB of disk with the additional maps.
@@ -44,7 +42,7 @@ world = client.load_world("Town12")
 
 ## x86 memory ordering
 
-Unreal passes work between threads through a lock-free queue that is only correct with x86 memory ordering. ARM reorders memory accesses more freely, and box64 does not correct for that by default. The queue then loses its head, and the server crashes with a segmentation fault now and then. We saw it when loading Town13 (`FLockFreePointerFIFOBase::Pop`).
+Unreal passes work between threads through a lock-free queue that is only correct with x86 memory ordering. ARM reorders memory accesses more freely, and box64 does not correct for that by default. The queue then loses its head, and the server crashes with a segmentation fault now and then. This happened when loading Town13 (`FLockFreePointerFIFOBase::Pop`).
 
 `run_server.sh` therefore sets `BOX64_DYNAREC_STRONGMEM=1`. `tests/queue_test.c` is a small copy of that queue that shows the difference:
 
@@ -56,24 +54,38 @@ Unreal passes work between threads through a lock-free queue that is only correc
 
 In CARLA, one of 11 Town13 loads crashed before this change and none of 24 did after it. A 15-minute run with 60 cars and three 800x600 cameras also finished (10,252 ticks).
 
-This removes one cause of crashes, not all of them: see [Bench2Drive](#bench2drive).
+Level 1 makes a tick 15 to 35% slower. On CPUs older than ARMv8.4, box64 has to use a weaker method at level 1, so set `BOX64_DYNAREC_STRONGMEM=4` there.
 
-Level 1 makes a tick 15 to 35% slower. On CPUs older than ARMv8.4, box64 has to use a weaker method at level 1, so set `BOX64_DYNAREC_STRONGMEM=4` there. We have not tested such a CPU.
+## Crash fixes, for x86 too
 
-## Avoid CARLA's own crashes and hangs
+Four crashes in the official CARLA 0.9.15 server come from Unreal's or CARLA's own code, not from ARM. `patch_server.py` fixes them by changing about 200 bytes of the server program. `setup_server.sh` applies it. On an x86 machine, run it yourself:
 
-These problems are in CARLA 0.9.15 or its tools. The first two also happen on native x86, and map changes are slow there too.
+```bash
+python patch_server.py /path/to/CARLA_0.9.15              # keeps the original as a backup
+python patch_server.py /path/to/CARLA_0.9.15 --restore    # puts it back
+```
 
-| Problem | Cause | What to do |
+| Crash | Cause | Fix |
 |---|---|---|
-| Segmentation fault after `load_world` | `-quality-level=Low` plus a map change. Unreal's Vulkan code gets an empty vertex layout (`FVulkanVertexInputStateInfo::Generate`) | Use the default Epic quality |
-| Segmentation fault on Town11, 12 or 13 | A camera is far from any loaded part of the map. Large maps load only the area around a car with `role_name` set to `hero` | Spawn the hero car first and attach sensors to it |
-| `load_world` times out | Loading is slow after a large map: Town13 to Town15 took 105 s on the GB10 and 76 s on x86 | `client.set_timeout(300)` |
-| Server keeps its port and ignores a normal stop | Its client died in synchronous mode, so it waits for a tick that never comes | `./stop_server.sh`, which force-stops it |
-| Parallel Bench2Drive runs die together | After one crash, the evaluator kills every CARLA server on that GPU | One evaluation per GPU |
-| Bench2Drive sits still for 10 minutes | Its default timeout for a stuck server is 600 s | `supervise.py`, below |
+| Now and then while loading a map (`FStagingManager::AcquireBuffer`, `FVulkanAllocation::BindImage`) | Threads read the list of GPU memory blocks without a lock while other threads grow and move it | Reserve the list's memory once, and use one lock for all writers |
+| After about 50 map changes, in different places | A GPU allocation stores its block number in 13 bits, so 8192 at most, and the numbers of freed buffer blocks are never reused | Reuse them |
+| `-quality-level=Low` and then `load_world` (`FVulkanVertexInputStateInfo::Generate`) | CARLA sets `r.EarlyZPass` again during the map change, which rebuilds the render state of a half-loaded map | Skip that setting |
+| A camera without a `hero` car on Town11, 12 or 13 | CARLA puts sensors on unloaded map tiles to sleep, then uses their emptied data stream | Keep the stream valid |
 
-The server also stopped answering once in a long test with 60 cars and three cameras, before we turned on x86 memory ordering. It has not happened since. A lost task would explain it, but we have not proven that. The watchdog catches this case too.
+The script accepts only the official 0.9.15 Linux server and checks every byte it replaces. The comments in it explain each change.
+
+`tests/map_changes.py` changes maps with 25 cars and random cameras. x86 is a server with two RTX 4090 cards.
+
+| Test | Original | Patched |
+|---|---|---|
+| Map changes, x86 | Crashed after 56 | 90, no crash |
+| Map changes at Low quality, x86 | Crashed at the first | 64, 64 and 66, no crash |
+| Map changes, GB10 | Crashed at the memory list within 12 minutes | 153 and 150, no crash |
+| Cameras without a hero car, x86 | Crashed (Town12) | Town11, 12 and 13, no crash |
+| Cameras without a hero car, GB10 | Crashed (Town12) | Town12 and 13, no crash |
+| Highest block number used after 27 map changes, x86 | 4,876 of 8,192 | 2,664, and the same after 90 |
+
+## Long runs
 
 `supervise.py` restarts a job that crashed or got stuck. It watches the job's output and the simulator's frame number, and kills the job and every server it started before trying again. It works on x86 too.
 
@@ -90,19 +102,7 @@ OUT=~/b2d_test ROUTES=24781,24841 ./bench2drive.sh                  # two routes
 OUT=~/b2d_mine AGENT=my_agent.py AGENT_CONFIG=my.json ./bench2drive.sh    # all 220 routes with your agent
 ```
 
-We ran 24 of its 220 routes on a GB10, two in each of the 12 towns it uses, with the rule-based NPC agent. We did this twice: with box64's default memory ordering, and with x86 ordering as `run_server.sh` sets it.
-
-| | Default ordering | x86 ordering |
-|---|---|---|
-| Routes that ran to a result | 24 of 24 | 24 of 24 |
-| Completed by the agent | 10 | 10 |
-| Failed by the agent | 14 | 14 |
-| Server crashes | 1, in the task queue | 1, in Vulkan memory code |
-| Time spent driving | 30 min | 34 min |
-
-Every route ended with the same status and score in both runs. The agent failed routes by getting blocked (7), reaching Bench2Drive's time limit (6) or leaving the route (1).
-
-The second crash happened while loading a map for route 28099 (Town04), in `FStagingManager::AcquireBuffer`. That code reads a shared list without holding a lock, so it looks like a race in Unreal that could also happen on x86, but we have not confirmed that and have no fix. Expect a rare crash in long runs. The watchdog resumed both runs without losing a route.
+We ran 24 of its 220 routes on a GB10, two in each of the 12 towns it uses, with the rule-based NPC agent. All 24 ran to a result: the agent completed 10 and failed 14, by getting blocked (7), reaching Bench2Drive's time limit (6) or leaving the route (1).
 
 ## Results on GB10
 
@@ -126,7 +126,7 @@ Epic quality, synchronous mode at 20 simulated ticks per second.
 | ARM and ARM | 0.57 m | 31 dB | 99% |
 | x86 and x86 | 1.27 m | 30 dB | 99% |
 
-ARM and x86 differ no more than two runs on the same machine. x86 is an i7-11700K with an RTX 3070. Its speed is not listed because it ran short of memory in this test.
+ARM and x86 differ no more than two runs on the same machine. x86 is an i7-11700K with an RTX 3070.
 
 ```bash
 python check.py record --out arm.npz        # on each machine, with its server running
@@ -137,11 +137,13 @@ python check.py compare x86.npz arm.npz
 
 | File | What it does |
 |---|---|
-| `setup_server.sh` | Builds box64 and downloads CARLA |
+| `setup_server.sh` | Builds box64, downloads CARLA and applies the crash fixes |
 | `run_server.sh`, `stop_server.sh` | Start and stop the server |
+| `patch_server.py` | Fixes four crashes in the CARLA server, on ARM and x86 |
 | `build_client.sh`, `patches/` | Build the Python client with GCC |
 | `supervise.py` | Restarts a CARLA job that crashes or gets stuck |
 | `bench2drive.sh` | Runs Bench2Drive's evaluator under the watchdog |
 | `tests/queue_test.c` | Shows why box64 must emulate x86 memory ordering |
+| `tests/map_changes.py` | Changes maps under load until the server dies or the time is up |
 | `check.py` | Drives, records sensors and compares two machines |
 | `soak.py` | Long run with traffic, pedestrians and cameras |

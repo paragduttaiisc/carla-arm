@@ -16,4 +16,11 @@ export BOX64_LD_LIBRARY_PATH=$(dirname "$BIN"):$UE:$CARLA_ROOT/CarlaUE4/Plugins/
 # (tests/queue_test.c shows it). Level 1 is enough on ARMv8.4 and newer; use 4 on older CPUs.
 export BOX64_DYNAREC_STRONGMEM=${BOX64_DYNAREC_STRONGMEM:-1}
 export BOX64_LOG=${BOX64_LOG:-1} BOX64_NOBANNER=0
+# On a busy port CARLA dies with a segmentation fault instead of a message.
+PORT=2000
+for arg in "$@"; do case $arg in -carla-rpc-port=*) PORT=${arg#*=} ;; esac; done
+if ss -ltn | grep -qE ":($PORT|$((PORT + 1))|$((PORT + 2))) "; then
+  echo "Port $PORT, $((PORT + 1)) or $((PORT + 2)) is in use. Stop the other server (./stop_server.sh $PORT) or choose another port." >&2
+  exit 1
+fi
 exec "$BOX64" "$BIN" CarlaUE4 -RenderOffScreen -nosound "$@"

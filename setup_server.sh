@@ -25,6 +25,8 @@ if [ "${1:-}" = --maps ] && [ ! -e "$CARLA_ROOT/CarlaUE4/Content/Carla/Maps/Town
   curl -fL "$URL/AdditionalMaps_0.9.15.tar.gz" | tar xz -C "$CARLA_ROOT"
 fi
 
+python3 "$HERE/patch_server.py" "$CARLA_ROOT"   # fixes four crashes; undo with --restore
+
 # Tools such as Bench2Drive start $CARLA_ROOT/CarlaUE4.sh themselves, so make that script use box64.
 if ! grep -q carla-arm "$CARLA_ROOT/CarlaUE4.sh"; then mv "$CARLA_ROOT/CarlaUE4.sh" "$CARLA_ROOT/CarlaUE4.x86.sh"; fi
 cat > "$CARLA_ROOT/CarlaUE4.sh" <<EOF
