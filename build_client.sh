@@ -48,6 +48,7 @@ recast() {
 }
 xerces() {
   tarball xerces https://archive.apache.org/dist/xerces/c/3/sources/xerces-c-3.2.3.tar.gz
+  sed -i -E '/add_subdirectory\((doc|tests|samples)\)/d' "$SRC/xerces/CMakeLists.txt"
   cm xerces "$SRC/xerces" -Dtranscoder=gnuiconv -Dnetwork=OFF
 }
 proj() {
