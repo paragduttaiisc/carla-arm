@@ -1,5 +1,5 @@
 diff --git a/PythonAPI/carla/setup.py b/PythonAPI/carla/setup.py
-index 1f10d0d..12cf61e 100755
+index 1f10d0d..3f8003b 100755
 --- a/PythonAPI/carla/setup.py
 +++ b/PythonAPI/carla/setup.py
 @@ -31,7 +31,18 @@ def get_libcarla_extensions():
@@ -17,7 +17,7 @@ index 1f10d0d..12cf61e 100755
 +        static = ['carla_client', 'rpc', 'boost_filesystem', 'Recast', 'Detour', 'DetourCrowd', 'osm2odr', 'xerces-c',
 +                  'proj', 'sqlite3', 'boost_python%d%d' % sys.version_info[:2]]
 +        extra_link_args = [os.path.join(deps, 'lib', 'lib%s.a' % name) for name in static]
-+        extra_link_args += ['-lz', '-lpng', '-ljpeg', '-ltiff', '-lstdc++', '-lpthread', '-ldl']
++        extra_link_args += ['-lz', '-lpng', '-ljpeg', '-ltiff', '-liconv', '-lstdc++', '-lpthread', '-ldl']
 +    elif os.name == "posix":
          import distro
  

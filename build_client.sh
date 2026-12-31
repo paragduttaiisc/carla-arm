@@ -100,6 +100,7 @@ libcarla() {
   cp "$WORK/libcarla-build/client/libcarla_client.a" "$DEPS/lib/"; echo "ok   libcarla"
 }
 wheel() {
+  carla_source # re-apply the current patch
   cd "$CARLA/PythonAPI/carla"
   CARLA_ARM_DEPS=$DEPS CARLA_ARM_LIBCARLA=$CARLA/LibCarla/source python setup.py -q bdist_wheel --dist-dir "$WORK/dist" >"$LOG/wheel.log" 2>&1 \
     || { echo "FAIL wheel (see $LOG/wheel.log)"; exit 1; }
